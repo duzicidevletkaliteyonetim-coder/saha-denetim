@@ -1,0 +1,7 @@
+SAHA DENETİMİ – TELEFON UYGULAMASI (GitHub Pages)
+
+Bu klasördeki TÜM dosyaları GitHub'daki depoya yükleyin (klasörün kendisini değil, içindekileri).
+Settings › Pages › Branch: main / (root) › Save. 1–2 dakika sonra adres: https://KULLANICI.github.io/DEPO/
+Bu adresi Toplantı Takip › Kalite › Telefon denetimi hazırlığı › Telefon uygulaması bölümüne yazın.
+
+Dosyalarda kurum verisi yoktur; denetim paketleri e-postayla ayrı gelir.

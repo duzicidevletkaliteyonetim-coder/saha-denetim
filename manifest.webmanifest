@@ -1,0 +1,15 @@
+{
+  "name": "Saha Denetimi",
+  "short_name": "Saha Denetimi",
+  "description": "Öz değerlendirme / saha denetimi – internetsiz çalışır",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f9",
+  "theme_color": "#1f4e79",
+  "lang": "tr",
+  "icons": [
+    {"src": "ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
