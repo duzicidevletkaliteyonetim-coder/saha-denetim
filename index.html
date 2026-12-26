@@ -214,7 +214,7 @@ function anaEkran() {
     const mod = b.olcutler.some(o => o.modul);
     h += '<a class="satir" href="#/b/' + i + '"><span class="ad">' + esc(b.ad) + (mod ? ' <small>📋</small>' : '') + '</span><span class="cip ' + (t === b.olcutler.length ? 'c-tam' : '') + '">' + t + '/' + b.olcutler.length + '</span></a>'; });
   $('#ekran').innerHTML = h + '</div>';
-  $('#alt').innerHTML = '<button class="btn" id="disari">' + (V.sonuc_eposta ? '📧 Sonucu gönder' : '📤 Sonuç dosyasını kaydet') + '</button>';
+  $('#alt').innerHTML = '<button class="btn" id="disari">' + (V.gonder_adresi ? '⚡ Sonucu gönder' : V.sonuc_eposta ? '📧 Sonucu gönder' : '📤 Sonuç dosyasını kaydet') + '</button>';
   $('#ara').oninput = e => { const q = nrm(e.target.value); if (q.length < 2) { $('#arasonuc').innerHTML = ''; return; }
     const l = []; Object.values(OLC).forEach(o => { if (o.kod.startsWith(q) || nrm(o.metin).includes(q)) l.push(o); });
     $('#arasonuc').innerHTML = l.slice(0, 20).map(o => '<a class="satir" href="#/o/' + o.kod + '"><b>' + o.kod + '</b><span class="ad">' + esc(o.metin.slice(0, 80)) + '</span>' + cip(o) + '</a>').join(''); };
@@ -351,7 +351,8 @@ document.addEventListener('input', e => { const t = e.target; if (t.dataset.nota
 window.addEventListener('hashchange', () => { ciz(); window.scrollTo(0, 0); });
 
 // ───────── sonuç dosyası ─────────
-async function disari() {
+async function disari() { kaydetPenceresi(sonucBlob(), 'oz_sonuc_' + V.oz_id + '_' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.json'); }
+function sonucBlob() {
   const cikti = {tip: 'oz-sonuc', oz_id: V.oz_id, paket: V.paket, olusturma: new Date().toISOString(), olcutler: {}, stok: {}, alan: {}, yeni_envanter: S.yeni_envanter};
   for (const [kod, s] of Object.entries(S.olcutler)) { const o = OLC[kod]; const k = DOSYA.filter(d => d.kod === kod && d.soru !== undefined && !d.ornek);
     if ((o.modul || !Object.keys(s.cevaplar).length) && !k.length && !s.dd && !s.aciklama) continue;  // örneklem verisi ayrıca gönderilir
@@ -363,9 +364,43 @@ async function disari() {
   for (const [kod, A] of Object.entries(S.alan)) { const o = OLC[kod]; if (!o || !o.modul) continue; cikti.alan[kod] = {};
     const env = envanterOf(o); for (const [eid, x] of Object.entries(A)) { const e = env.find(z => String(z.id) === String(eid)) || {};
       cikti.alan[kod][eid] = {sn: x.sn, not: x.not, ad: e.ad, tip: e.tip, belgeler: dosyalar({kod, ornek: 'env:' + eid}).map(d => ({ad: d.ad, mime: d.mime, veri: d.veri}))}; } }
-  const blob = new Blob([JSON.stringify(cikti)], {type: 'application/json'});
-  kaydetPenceresi(blob, 'oz_sonuc_' + V.oz_id + '_' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.json');
+  return new Blob([JSON.stringify(cikti)], {type: 'application/json'});
 }
+
+// ───────── otomatik gönderim (Google Apps Script üzerinden; internet yoksa bekletilir) ─────────
+const BEKLEYEN = 'bekleyen_' + ANAHTAR;
+function bildirim(m, renk) { let d = document.getElementById('bildirim'); if (!d) { d = document.createElement('div'); d.id = 'bildirim';
+  d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:30;padding:12px 14px;border-radius:10px;color:#fff;font-size:14px;box-shadow:0 4px 14px #0003'; document.body.appendChild(d); }
+  d.style.background = renk || '#1f4e79'; d.innerHTML = m; d.style.display = 'block'; clearTimeout(d._z); d._z = setTimeout(() => d.style.display = 'none', 7000); }
+let GONDERILIYOR = false;
+async function otomatikGonder(sessiz) {
+  if (!V.gonder_adresi || GONDERILIYOR) return false;
+  GONDERILIYOR = true;
+  try { return await _otomatikGonder(sessiz); } finally { GONDERILIYOR = false; }
+}
+async function _otomatikGonder(sessiz) {
+  const metin = await sonucBlob().text(), PARCA = 8 * 1024 * 1024, damga = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const govdeler = [];
+  if (metin.length <= PARCA) govdeler.push(metin);
+  else { const n = Math.ceil(metin.length / PARCA), kimlik = (V.paket || V.oz_id) + '-' + damga;
+    for (let i = 0; i < n; i++) govdeler.push(JSON.stringify({tip: 'oz-sonuc-parca', kimlik, no: i + 1, toplam: n, oz_id: V.oz_id, paket: V.paket, veri: metin.slice(i * PARCA, (i + 1) * PARCA)})); }
+  if (!navigator.onLine) { try { localStorage.setItem(BEKLEYEN, '1'); } catch (e) {}
+    if (!sessiz) bildirim('📶 İnternet yok. Sonuç telefonda bekletiliyor; bağlantı gelince uygulama açıkken kendiliğinden gönderilecek.', '#975a16'); return false; }
+  if (!sessiz) bildirim('⏳ Gönderiliyor…' + (govdeler.length > 1 ? ' (' + govdeler.length + ' parça)' : ''));
+  try {
+    for (let i = 0; i < govdeler.length; i++) {
+      const r = await fetch(V.gonder_adresi, {method: 'POST', body: govdeler[i]});
+      let y = null; try { y = await r.json(); } catch (e) {}
+      if (y && y.ok === false) throw new Error(y.hata || 'reddedildi');
+    }
+    try { localStorage.removeItem(BEKLEYEN); localStorage.setItem('gonderildi_' + ANAHTAR, new Date().toISOString()); } catch (e) {}
+    bildirim('✔ Sonuç uygulamaya gönderildi. Birkaç dakika içinde aktarılır.', '#2f855a'); return true;
+  } catch (e) {
+    try { localStorage.setItem(BEKLEYEN, '1'); } catch (x) {}
+    bildirim('⚠ Gönderilemedi (' + esc(e.message || e) + '). Sonuç bekletiliyor; internet gelince tekrar denenecek. İsterseniz “📧 E-postayla gönder”i kullanın.', '#c0392b'); return false; }
+}
+window.addEventListener('online', () => { try { if (localStorage.getItem(BEKLEYEN)) otomatikGonder(true); } catch (e) {} });
+setTimeout(() => { try { if (navigator.onLine && localStorage.getItem(BEKLEYEN)) otomatikGonder(true); } catch (e) {} }, 2500);
 
 function kaydetPenceresi(blob, ad) {
   const kb = Math.round(blob.size / 1024), pk = document.createElement('div');
@@ -376,7 +411,9 @@ function kaydetPenceresi(blob, ad) {
     '<h3>' + (V.sonuc_eposta ? '📤 Sonucu gönder' : '📤 Sonuç dosyasını kaydet') + '</h3><div class="soluk">' + kb + ' KB · içinde cevaplar, örneklem kayıtları ve tüm kanıtlar var. Telefondaki kayıtlar silinmez.</div>' +
     '<label>Dosya adı</label><input id="kad" value="' + esc(ad) + '">' +
     '<div style="display:grid;gap:8px;margin-top:12px">' +
-    (V.sonuc_eposta ? '<button class="btn" id="keps">📧 Sonucu e-postayla gönder<br><small style="opacity:.85">' + esc(V.sonuc_eposta) + ' · uygulama kendiliğinden aktarır</small></button>' : '') +
+    (V.gonder_adresi ? '<button class="btn" id="koto" style="background:#2f855a">⚡ Uygulamaya gönder<br><small style="opacity:.9">tek dokunuş · internet yoksa bekletilir, bağlantı gelince gider' +
+      ((() => { try { const g = localStorage.getItem('gonderildi_' + ANAHTAR); return g ? ' · son gönderim ' + new Date(g).toLocaleString('tr-TR').slice(0, 16) : ''; } catch (e) { return ''; } })()) + '</small></button>' : '') +
+    (V.sonuc_eposta ? '<button class="btn' + (V.gonder_adresi ? ' ik' : '') + '" id="keps">📧 Sonucu e-postayla gönder<br><small style="opacity:.85">' + esc(V.sonuc_eposta) + ' · uygulama kendiliğinden aktarır</small></button>' : '') +
     (secici ? '<button class="btn' + (V.sonuc_eposta ? ' ik' : '') + '" id="ksec">📁 Konum seçerek kaydet</button>' : '') +
     (paylas ? '<button class="btn' + (secici ? ' ik' : '') + '" id="kpay">📤 Paylaş / başka yere kaydet<br><small style="opacity:.8">Drive, Dosyalar, WhatsApp, e-posta…</small></button>' : '') +
     (V.gonder_url && /^https?:/.test(location.protocol) ? '<button class="btn" id="kgon">🔄 Uygulamaya gönder<br><small style="opacity:.8">' + (navigator.onLine ? 'telefon ağda; dosya aktarmaya gerek yok' : 'şu an ağ yok; ağa dönünce deneyin') + '</small></button>' : '') +
@@ -390,6 +427,7 @@ function kaydetPenceresi(blob, ad) {
   const sonra = ' Bilgisayarda öz değerlendirme sayfasındaki “Telefon sonuç dosyasını yükle” ile aktarın.';
   pk.querySelector('#kvaz').onclick = () => bitti();
   const ep = pk.querySelector('#keps'); if (ep) ep.onclick = () => { pk.remove(); epostaPenceresi(blob); };
+  const ot = pk.querySelector('#koto'); if (ot) ot.onclick = () => { pk.remove(); otomatikGonder(false); };
   pk.onclick = e => { if (e.target === pk) bitti(); };
   const s = pk.querySelector('#ksec'); if (s) s.onclick = async () => {
     try { const h = await window.showSaveFilePicker({suggestedName: adi(), types: [{description: 'Öz değerlendirme sonucu', accept: {'application/json': ['.json']}}]});
