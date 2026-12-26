@@ -505,6 +505,7 @@ function hazirla() { ['olcutler', 'stok', 'alan'].forEach(k => S[k] = S[k] || {}
   Object.keys(OLC).forEach(k => S.olcutler[k] = S.olcutler[k] || {cevaplar: {}, oranlar: [], aciklama: '', dd: false}); }
 </script>
 
+<script>window.SAHA_AYAR = {"betik": "https://script.google.com/macros/s/AKfycbx4h6Qlvn1rb832Md13rdOfhqkoOtfjtLWl8rYnNKF-ShZv7oRBbRbFLlO3C72O9IKJ/exec"};</script>
 <script>
 // ───────── Saha Denetimi uygulaması: e-postayla gelen paket dosyalarını açar (sayfada kurum verisi yok) ─────────
 (function () {
@@ -516,6 +517,33 @@ function hazirla() { ['olcutler', 'stok', 'alan'].forEach(k => S[k] = S[k] || {}
   function vt() { return new Promise(r => { try { const q = indexedDB.open('saha_paketleri', 1);
     q.onupgradeneeded = () => q.result.createObjectStore('p', {keyPath: 'id'}); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch (e) { r(null); } }); }
   const islem = (db, kip, f) => new Promise(r => { try { const t = db.transaction('p', kip); const q = f(t.objectStore('p')); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch (e) { r(null); } });
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ''; } };
+  const BETIK = () => (window.SAHA_AYAR && SAHA_AYAR.betik) || ls('saha_betik');
+  const temizKod = k => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const gosterKod = k => { k = temizKod(k); return k.length === 8 ? k.slice(0, 4) + '-' + k.slice(4) : k; };
+  const urlKod = new URLSearchParams(location.search).get('kod'); if (urlKod && temizKod(urlKod).length >= 8) ls('saha_kod', temizKod(urlKod));
+  function paketKaydi(v, kaynak) { if (v.gonder_adresi) ls('saha_betik', v.gonder_adresi);
+    return {id: String(v.paket || ('oz' + v.oz_id)), baslik: v.baslik, bilgi: [v.kurum, v.donem, v.denetim && v.denetim.tarih, 'paket ' + v.olusturma].filter(Boolean).join(' · '),
+            alinma: new Date().toISOString(), kaynak, veri: v}; }
+  async function indir(db, paketler, sessiz) {
+    const kod = ls('saha_kod'), b = BETIK(), d = document.getElementById('indirdurum');
+    if (!kod || !b || !db) return 0;
+    if (!navigator.onLine) { if (d) d.textContent = '📶 İnternet yok; yeni paketler bağlantı gelince iner.'; return 0; }
+    if (d && !sessiz) d.textContent = '⏳ Yeni paketler kontrol ediliyor…';
+    try {
+      const r = await fetch(b + '?kod=' + encodeURIComponent(kod)); const y = await r.json();
+      if (!y.ok) throw new Error(y.hata || 'yanıt');
+      const var_ = new Set(paketler.map(p => p.id)); let yeni = 0;
+      for (const p of y.paketler || []) { if (var_.has(p.id)) continue;
+        const r2 = await fetch(b + '?kod=' + encodeURIComponent(kod) + '&paket=' + encodeURIComponent(p.id)); let v = await r2.json();
+        if (v && v.tip === 'oz-paket') v = v.veri; if (!v || v.tip !== 'oz' || !v.bolumler) continue;
+        if (await islem(db, 'readwrite', s => s.put(paketKaydi(v, 'otomatik')))) yeni++; }
+      ls('saha_son_kontrol', new Date().toISOString());
+      if (yeni) { try { sessionStorage.setItem('saha_mesaj', yeni + ' yeni paket indi.'); } catch (e) {} location.reload(); return yeni; }
+      if (d && (!sessiz || !d.textContent)) d.textContent = '✔ Paketler güncel · ' + new Date().toLocaleTimeString('tr-TR').slice(0, 5);
+      return 0;
+    } catch (e) { if (d) d.textContent = '⚠ Paketler alınamadı (' + (e.message || e) + '). İnternet bağlantısını kontrol edip 🔄 ile tekrar deneyin.'; return 0; }
+  }
   function calistir(v) {
     window.__V = v;
     const s = document.createElement('script'); s.textContent = document.getElementById('ana').textContent; document.body.appendChild(s);
@@ -525,26 +553,39 @@ function hazirla() { ['olcutler', 'stok', 'alan'].forEach(k => S[k] = S[k] || {}
   function liste(paketler, db) {
     document.getElementById('baslik').textContent = 'Saha Denetimi';
     document.getElementById('geri').style.visibility = 'hidden'; document.getElementById('kaydet').style.visibility = 'hidden';
-    alt.innerHTML = '<label class="btn" style="flex:1">📂 E-postayla gelen paketi aç<input type="file" id="pdosya" style="display:none"></label>';
+    const oto = BETIK() && ls('saha_kod');
+    alt.innerHTML = '<label class="btn' + (oto ? ' ik' : '') + '" style="flex:1">📂 ' + (oto ? 'Paket dosyası aç' : 'E-postayla gelen paketi aç') + '<input type="file" id="pdosya" style="display:none"></label>';
     ekran.innerHTML = (KURULU ? '' : '<div class="kart" style="border-left:4px solid #2f855a"><h3>📲 Önce ana ekrana ekleyin</h3><div class="soluk">' +
         (IOS ? 'Safari\'de alttaki <b>Paylaş ⤴</b> düğmesi › <b>Ana Ekrana Ekle</b>. Sonra uygulamayı ana ekrandaki <b>Saha Denetimi</b> simgesinden açın; paketi orada açın.'
              : 'Chrome menüsü <b>⋮</b> › <b>Ana ekrana ekle</b> (ya da <b>Uygulamayı yükle</b>). Sonra ana ekrandaki <b>Saha Denetimi</b> simgesinden açın.') +
         ' Bir kez internetle açıldıktan sonra sahada internetsiz çalışır.</div></div>') +
+      (BETIK() ? (ls('saha_kod')
+        ? '<div class="kart" style="border-left:4px solid #1f4e79"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div><b>📥 Paketlerim otomatik iner</b>' +
+          '<div class="soluk">Denetçi kodu: <b>' + esc(gosterKod(ls('saha_kod'))) + '</b> · <a href="#" id="koddegis">değiştir</a></div><div class="soluk" id="indirdurum"></div></div>' +
+          '<button class="btn kc" id="yenile">🔄</button></div></div>'
+        : '<div class="kart" style="border-left:4px solid #1f4e79"><h3>🔑 Denetçi kodunuzu girin</h3><div class="soluk">Kalite biriminden gelen e-postada yazar (ör. BA7K-4Q2M). Bir kez girilir; paketleriniz bundan sonra kendiliğinden iner.</div>' +
+          '<div style="display:flex;gap:6px;margin-top:8px"><input id="kodgir" placeholder="XXXX-XXXX" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:1px"><button class="btn" id="kodkaydet" style="white-space:nowrap">Kaydet</button></div></div>') : '') +
       '<div class="kart"><h2>Denetim paketleri</h2>' + (paketler.length ? paketler.sort((a, b) => (b.alinma || '').localeCompare(a.alinma || '')).map(p =>
         '<div class="satir"><div class="ad"><b>' + esc(p.baslik) + '</b><div class="soluk">' + esc(p.bilgi || '') + '</div></div>' +
         '<button class="btn kc" data-ac="' + esc(p.id) + '">Aç</button><button class="btn kc ik" data-sil="' + esc(p.id) + '">Sil</button></div>').join('')
-        : '<div class="soluk">Henüz paket yok. Kalite biriminden gelen e-postadaki <b>denetim_paketi_….json</b> dosyasını ' +
+        : '<div class="soluk">Henüz paket yok. ' + (BETIK() && ls('saha_kod') ? 'Yeni paket gönderildiğinde uygulamayı internet varken açmanız yeterli. ' : '') + 'E-postayla <b>denetim_paketi_….json</b> dosyası geldiyse onu ' +
           (IOS ? 'Posta\'da dokunup <b>Paylaş › Dosyalar\'a Kaydet</b> ile kaydedin,' : 'indirin,') + ' sonra aşağıdaki <b>📂 E-postayla gelen paketi aç</b> ile seçin.</div>') + '</div>' +
-      '<div class="kart soluk">Cevaplar ve fotoğraflar yalnız bu telefonda saklanır. Bitince <b>📧 Sonucu gönder</b> ile e-postayla yollarsınız; uygulama kendiliğinden aktarır.</div>';
+      '<div class="kart soluk">Cevaplar ve fotoğraflar yalnız bu telefonda saklanır. Bitince ' + (BETIK() ? '<b>⚡ Sonucu gönder</b> ile tek dokunuşla' : '<b>📧 Sonucu gönder</b> ile e-postayla') + ' yollarsınız; uygulama kendiliğinden aktarır.</div>';
     ekran.onclick = async e => { const t = e.target;
       if (t.dataset.ac) location.href = location.pathname + '?p=' + encodeURIComponent(t.dataset.ac);
       if (t.dataset.sil && confirm('Paket bu telefondan silinsin mi? (Gönderilmemiş cevaplar da kaybolabilir.)')) { await islem(db, 'readwrite', s => s.delete(t.dataset.sil)); location.reload(); } };
+    const kg = document.getElementById('kodkaydet'); if (kg) kg.onclick = () => { const k = temizKod(document.getElementById('kodgir').value);
+      if (k.length !== 8) { alert('Kod 8 karakter olmalı (ör. BA7K-4Q2M).'); return; } ls('saha_kod', k); location.reload(); };
+    const kd = document.getElementById('koddegis'); if (kd) kd.onclick = e => { e.preventDefault(); if (confirm('Denetçi kodu silinsin mi? Yeni kodu tekrar girersiniz.')) { ls('saha_kod', null); location.reload(); } };
+    const yn = document.getElementById('yenile'); if (yn) yn.onclick = () => indir(db, paketler);
+    try { const m = sessionStorage.getItem('saha_mesaj'); if (m) { sessionStorage.removeItem('saha_mesaj'); const d = document.getElementById('indirdurum'); if (d) d.textContent = '✔ ' + m; } } catch (e) {}
+    indir(db, paketler, true);   // liste her açıldığında yeni paketler kontrol edilir (yeni gelince bir kez yenilenir)
+    window.addEventListener('online', () => indir(db, paketler, true));
     document.getElementById('pdosya').onchange = async e => { const f = e.target.files[0]; if (!f) return;
       let v; try { v = JSON.parse(await f.text()); } catch (x) { alert('Dosya okunamadı. E-postadaki denetim_paketi_….json dosyasını seçin.'); return; }
       if (v && v.tip === 'oz-paket') v = v.veri;
       if (!v || v.tip !== 'oz' || !v.bolumler) { alert('Bu bir denetim paketi değil. E-postadaki denetim_paketi_….json dosyasını seçin.'); return; }
-      const id = String(v.paket || ('oz' + v.oz_id));
-      const kayit = {id, baslik: v.baslik, bilgi: [v.kurum, v.donem, v.denetim && v.denetim.tarih, 'paket ' + v.olusturma].filter(Boolean).join(' · '), alinma: new Date().toISOString(), veri: v};
+      const kayit = paketKaydi(v, 'dosya'), id = kayit.id;
       if (!db || !(await islem(db, 'readwrite', s => s.put(kayit)))) { calistir(v); return; }
       location.href = location.pathname + '?p=' + encodeURIComponent(id); };
   }
