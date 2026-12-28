@@ -634,7 +634,7 @@ function gonderPenceresi() { const eksik = B.alanlar.reduce((t, a) => t + alanDu
 (async () => { DB = await vtAc(); DOSYA = ((await vtIs('readonly', s => s.getAll())) || []).filter(d => d.paket === ANAH); ciz(); })();
 ciz();
 </script>
-<script>window.SAHA_AYAR = {"betik": "https://script.google.com/macros/s/AKfycbx4h6Qlvn1rb832Md13rdOfhqkoOtfjtLWl8rYnNKF-ShZv7oRBbRbFLlO3C72O9IKJ/exec", "surum": "69"};</script>
+<script>window.SAHA_AYAR = {"betik": "https://script.google.com/macros/s/AKfycbx4h6Qlvn1rb832Md13rdOfhqkoOtfjtLWl8rYnNKF-ShZv7oRBbRbFLlO3C72O9IKJ/exec", "surum": "74"};</script>
 <script>
 // ───────── Saha Denetimi uygulaması: e-postayla gelen paket dosyalarını açar (sayfada kurum verisi yok) ─────────
 (function () {
@@ -725,7 +725,67 @@ ciz();
       if (!db || !(await islem(db, 'readwrite', s => s.put(kayit)))) { calistir(v); return; }
       location.href = location.pathname + '?p=' + encodeURIComponent(id); };
   }
+  // ───────── İnternet anketi (?a=KOD): katılımcının telefonunda; yanıt Apps Script'e gider, uygulama kendisi alır ─────────
+  function anketModu(kod) {
+    const KUYRUK = 'anket_bekleyen', TANIM = 'anket_tanim_' + kod;
+    document.getElementById('geri').style.display = 'none'; document.getElementById('kaydet').style.display = 'none';
+    document.getElementById('baslik').textContent = 'Anket';
+    const kimlik = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    const bekleyen = () => { try { return JSON.parse(ls(KUYRUK) || '[]'); } catch (e) { return []; } };
+    async function gonder(y) {
+      const r = await fetch(BETIK(), {method: 'POST', body: JSON.stringify(y)}); let j = null; try { j = await r.json(); } catch (e) {}
+      if (!j || j.ok === false) throw new Error((j && j.hata) || 'yanıt yok'); return true; }
+    async function kuyrukGonder() { const q = bekleyen(); if (!q.length || !navigator.onLine) return; const kalan = [];
+      for (const y of q) { try { await gonder(y); } catch (e) { if (!/kapali/.test(e.message)) kalan.push(y); } }
+      ls(KUYRUK, kalan.length ? JSON.stringify(kalan) : null); }
+    window.addEventListener('online', kuyrukGonder);
+    function ciz(T) {
+      document.getElementById('baslik').textContent = T.ad;
+      const yil = new Date().getFullYear(); let n = 0;
+      const sorular = T.sorular.map((s, i) => {
+        const no = '<b>' + (++n) + '. ' + esc(s.metin) + '</b>';
+        if (s.yil) return '<div class="soru" data-i="' + i + '">' + no + '<input data-v inputmode="numeric" value="' + yil + '" style="max-width:120px;margin-top:6px"></div>';
+        if (s.tur === 'acik') return '<div class="soru" data-i="' + i + '">' + no + '<textarea data-v rows="3" style="margin-top:6px" placeholder="İsterseniz yazın"></textarea></div>';
+        return '<div class="soru" data-i="' + i + '">' + no + '<div class="sec" style="display:grid;gap:6px;margin-top:8px;grid-template-columns:' + (s.tur === 'evet' ? '1fr 1fr' : '1fr') + '">'
+          + (s.secenekler || []).map(o => '<button type="button" class="btn ik" style="text-align:left" data-o="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div></div>'; }).join('');
+      ekran.innerHTML = '<div class="kart"><h2>' + esc(T.ad) + '</h2>' + (T.kurum ? '<div class="soluk">' + esc(T.kurum) + '</div>' : '')
+        + (T.aciklama ? '<p>' + esc(T.aciklama) + '</p>' : '') + '<p class="soluk">Anket anonimdir; adınız ve telefonunuz istenmez. Yaklaşık 2 dakika sürer.</p></div>'
+        + '<div class="kart">' + sorular + '</div>';
+      alt.innerHTML = '<button class="btn" id="agonder">Gönder</button>';
+      ekran.querySelectorAll('.sec button').forEach(b => b.onclick = () => { b.parentNode.querySelectorAll('button').forEach(x => { x.classList.add('ik'); x.removeAttribute('data-on'); });
+        b.classList.remove('ik'); b.setAttribute('data-on', '1'); });
+      document.getElementById('agonder').onclick = async () => {
+        const yanit = {}; let dolu = 0;
+        ekran.querySelectorAll('.soru').forEach(d => { const i = +d.dataset.i, s = T.sorular[i];
+          const b = d.querySelector('button[data-on]'), v = b ? b.dataset.o : (d.querySelector('[data-v]') || {}).value;
+          if (v && String(v).trim()) { yanit[i] = String(v).trim(); if (!s.demo) dolu++; } });
+        if (!dolu) { alert('Lütfen en az bir soruyu yanıtlayın.'); return; }
+        const y = {tip: 'anket-yanit', kod, kimlik: kimlik(), surum: T.surum, tarih: new Date().toISOString(), metinler: T.sorular.map(s => s.metin), yanit};
+        const btn = document.getElementById('agonder'); btn.disabled = true; btn.textContent = 'Gönderiliyor…';
+        let tamam = false;
+        if (navigator.onLine) { try { tamam = await gonder(y); } catch (e) { if (/kapali/.test(e.message)) { alert('Bu anket artık yanıt almıyor.'); btn.disabled = false; btn.textContent = 'Gönder'; return; } } }
+        if (!tamam) { const q = bekleyen(); q.push(y); ls(KUYRUK, JSON.stringify(q)); }
+        window.scrollTo(0, 0);
+        ekran.innerHTML = '<div class="kart" style="text-align:center;padding:28px 16px"><div style="font-size:44px">🙏</div><h2>Teşekkür ederiz</h2><p>Görüşleriniz kaydedildi'
+          + (tamam ? '.' : '; internet gelince kendiliğinden gönderilecek (sayfayı kapatmayın ya da sonra yeniden açın).') + '</p>'
+          + '<p class="soluk">' + esc(T.kurum || '') + '</p></div>';
+        alt.innerHTML = '<button class="btn ik" id="ayeni">Yeni anket doldur</button>';
+        document.getElementById('ayeni').onclick = () => { window.scrollTo(0, 0); ciz(T); }; };
+    }
+    (async () => {
+      let T = null; try { T = JSON.parse(ls(TANIM) || 'null'); } catch (e) {}
+      if (T) ciz(T); else ekran.innerHTML = '<div class="kart"><h2>Anket yükleniyor…</h2></div>';
+      kuyrukGonder();
+      if (!BETIK() || !navigator.onLine) { if (!T) ekran.innerHTML = '<div class="kart"><h2>İnternet bağlantısı gerekli</h2><p>Anketi ilk kez açmak için internete bağlanın.</p></div>'; return; }
+      try { const r = await fetch(BETIK() + '?anket=' + encodeURIComponent(kod)); const j = await r.json();
+        if (j && j.ok && j.tanim) { const yeni = JSON.stringify(j.tanim); if (yeni !== ls(TANIM)) { ls(TANIM, yeni); ciz(j.tanim); } }
+        else if (j && j.hata === 'kapali') { ls(TANIM, null); ekran.innerHTML = '<div class="kart"><h2>Bu anket şu an yanıt almıyor</h2><p class="soluk">İlginiz için teşekkür ederiz.</p></div>'; alt.innerHTML = ''; }
+      } catch (e) { if (!T) ekran.innerHTML = '<div class="kart"><h2>Anket açılamadı</h2><p>Bağlantınızı kontrol edip yeniden deneyin.</p></div>'; }
+    })();
+  }
   (async () => {
+    const ak = new URLSearchParams(location.search).get('a');
+    if (ak) { anketModu(ak.replace(/[^A-Za-z0-9_-]/g, '')); return; }
     const db = await vt(); const id = new URLSearchParams(location.search).get('p');
     const paketler = db ? (await islem(db, 'readonly', s => s.getAll())) || [] : [];
     const p = id && paketler.find(x => x.id === id);
